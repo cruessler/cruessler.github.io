@@ -1,0 +1,248 @@
+---
+title: "`gix blame` performance July 2026 through November 2026"
+author: "Christoph Rüßler"
+date: "2026-11-30"
+categories: [code, analysis]
+---
+
+In this post, I’m going to compare `gix blame` at commit [`9949e9fdf` (from
+July 19, 2026)][commit-9949e9fdf] with `gix blame` at commit [`2ec2b38e5` (from
+November 30, 2026)][commit-2ec2b38e5] (the latter chosen because it happened to
+be `HEAD` when I started writing this post). Specifically, I’m going to compare
+the performance of `gix blame` on the same set of 9 files that I used for the
+benchmarks of my earlier posts.
+
+[commit-9949e9fdf]: https://github.com/GitoxideLabs/gitoxide/commit/9949e9fdfa27a6630a8a12f7da07cbdd5c03aeed
+[commit-2ec2b38e5]: https://github.com/GitoxideLabs/gitoxide/commit/2ec2b38e55a8d3b9a422616c80ad5b550139d9e5
+
+## Running the benchmark
+
+After compiling both executables with `cargo build --release --locked` (`rustc
+1.100.1 (20ddd0171 2026-11-25)`), I ran the following script to collect some
+data using `hyperfine` 1.20.0.
+
+```bash
+env GIT_DIR="$HOME/github/Byron/gitoxide/.git" BASELINE_EXECUTABLE="$HOME/bin/gix-2026-11-30-9949e9fdfa" COMPARISON_EXECUTABLE="$HOME/bin/gix-2026-11-30-2ec2b38e55" ./run_benchmark.py
+```
+
+```{python}
+#| eval: false
+#| code-fold: true
+#| code-summary: "`run_benchmark.py`, the script used to benchmark both versions of `gix blame`"
+
+#!/usr/bin/env python
+# /// script
+# requires-python = ">=3.13"
+# ///
+
+import os
+
+def run(path, i):
+    os.system(
+        f'hyperfine --parameter-list command "$BASELINE_EXECUTABLE","$COMPARISON_EXECUTABLE" --parameter-list path {path} "{{command}} blame {{path}}" --command-name baseline --command-name comparison --export-json benchmark-{i}.json'
+    )
+
+for i, path in enumerate(
+    [
+        "CHANGELOG.md",
+        "STABILITY.md",
+        "README.md",
+        "Cargo.toml",
+        "gix-blame/src/file/function.rs",
+        "gix-path/src/env/mod.rs",
+        "gix-index/tests/index/file/write.rs",
+        "gix-object/src/lib.rs",
+        "gix-odb/src/store_impls/loose/write.rs",
+    ]
+):
+    run(path, i + 1)
+```
+
+This will create nine JSON files, `benchmark-1.json` through
+`benchmark-9.json`.
+
+## Loading the data
+
+Then, in order to work with these files, we’re going to use `numpy` and
+`pandas` to load them into `data`.
+
+```{python}
+#| code-fold: true
+#| code-summary: A few helper functions for loading the data
+
+import numpy as np
+import pandas as pd
+
+import matplotlib as mpl
+
+import seaborn as sns
+
+import json
+
+def load_results(filename):
+    with open(filename) as f:
+        return json.load(f)["results"]
+
+def extract_data_points(result):
+    command = result["command"]
+    path = result["parameters"]["path"]
+
+    return {"command": command, "path": path, "time": result["times"]}
+```
+
+```{python}
+filenames = [f"benchmark-{i}.json" for i in range(1, 10)]
+results = [load_results(filename) for filename in filenames]
+results = [extract_data_points(result) for result in np.concatenate(results)]
+
+data = pd.concat(
+    [pd.DataFrame(result) for result in results],
+    ignore_index=True,
+)
+```
+
+And finally, we’re going to create 2 plots that will give us an idea of how
+both versions of `gix blame` compare with respect to performance. Looking in
+particular at the boxplot, it seems that median runtimes fell considerably
+between July and November: between 5 and almost 10 %.
+
+## Creating a boxplot
+
+```{python}
+#| code-fold: true
+
+FIGURE_WIDTH = 8
+FIGURE_ASPECT = 1.6
+
+sns.set_theme(
+    palette="Paired",
+    rc={"figure.figsize": (FIGURE_WIDTH, FIGURE_WIDTH / FIGURE_ASPECT)},
+)
+
+baseline_time = (
+    data[data["command"] == "baseline"]
+    .groupby("path")["time"]
+    .median()
+    .rename("baseline_time")
+)
+
+normalized_data = data.join(baseline_time, on="path")
+
+normalized_data["change_pct"] = (
+    normalized_data["time"] / normalized_data["baseline_time"] - 1
+) * 100
+
+path_order = (
+    normalized_data[normalized_data["command"] == "comparison"]
+    .groupby("path")["change_pct"]
+    .median()
+    .sort_values(ascending=False)
+    .index
+)
+
+boxplot = sns.boxplot(
+    x="change_pct",
+    y="path",
+    hue="command",
+    order=path_order,
+    data=normalized_data,
+    width=0.5,
+)
+
+boxplot.axvline(0, color="0.4", linestyle="--", linewidth=1)
+boxplot.set_xlabel("runtime change relative to baseline median")
+boxplot.xaxis.set_major_formatter(mpl.ticker.PercentFormatter(xmax=100))
+
+sns.despine(offset=10, trim=True)
+mpl.pyplot.tight_layout()
+mpl.pyplot.show()
+```
+
+## Creating a stripplot
+
+```{python}
+mpl.pyplot.figure(figsize=(FIGURE_WIDTH * 0.75, FIGURE_WIDTH / FIGURE_ASPECT))
+
+stripplot = sns.stripplot(
+    x="time",
+    y="path",
+    hue="command",
+    dodge=True,
+    size=2.5,
+    jitter=0.2,
+    data=data,
+)
+
+mpl.pyplot.show()
+```
+
+## Conclusion
+
+Aggregating the data in a table confirms the initial impression we got from
+both plots: in this sample, `gix blame` got faster across the board, with gains
+of at least 5 % and up to 10 % in the case of `CHANGELOG.md`. The changes can
+most likely be attributed to the introduction of the Sirocco dependency.
+
+I verified this by comparing two builds from [`2ec2b38e5` (from November 30,
+2026)][commit-2ec2b38e5], in one of which I had disabled the `gix/zlib-sirocco`
+feature flag (but changed nothing else). With Sirocco enabled, the median
+runtime reduction across the nine benchmarked files was about 8.8 %. With
+Sirocco disabled, the November build was about 3 % slower than the July build.
+I did not try to isolate individual commits responsible for the net speed-up.
+
+```{python}
+#| code-fold: true
+
+summary = (
+    data
+    .groupby(["path", "command"])
+    .agg(
+        mean=("time", "mean"),
+        stddev=("time", "std"),
+    )
+    .reset_index()
+)
+
+summary["mean_ms"] = summary["mean"] * 1000
+summary["stddev_ms"] = summary["stddev"] * 1000
+
+wide = summary.pivot(
+    index="path",
+    columns="command",
+    values=["mean_ms", "stddev_ms"],
+)
+
+table = pd.DataFrame({
+    "baseline_mean_ms": wide["mean_ms"]["baseline"],
+    "baseline_stddev_ms": wide["stddev_ms"]["baseline"],
+    "comparison_mean_ms": wide["mean_ms"]["comparison"],
+    "comparison_stddev_ms": wide["stddev_ms"]["comparison"],
+})
+
+table["Δ ms"] = table["comparison_mean_ms"] - table["baseline_mean_ms"]
+table["Δ %"] = table["Δ ms"] / table["baseline_mean_ms"] * 100
+
+table = table.sort_values("Δ %", ascending=False)
+
+display_table = pd.DataFrame({
+    "path": table.index.to_list(),
+    "baseline mean ± sd": [
+        f"{mean:.2f} ± {sd:.2f}"
+        for mean, sd in zip(table["baseline_mean_ms"], table["baseline_stddev_ms"])
+    ],
+    "comparison mean ± sd": [
+        f"{mean:.2f} ± {sd:.2f}"
+        for mean, sd in zip(table["comparison_mean_ms"], table["comparison_stddev_ms"])
+    ],
+    "Δ ms": table["Δ ms"].to_list(),
+    "Δ %": table["Δ %"].to_list(),
+})
+
+display_table.style.format({
+    "Δ ms": "{:+.2f}",
+    "Δ %": "{:+.2f}%",
+}).background_gradient(
+    subset=["Δ %"],
+    cmap="Greens_r",
+).hide(axis="index")
+```
