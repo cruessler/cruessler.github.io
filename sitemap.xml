@@ -2,22 +2,26 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://cruessler.github.io/index.html</loc>
-    <lastmod>2026-08-11T15:45:49.541Z</lastmod>
-  </url>
-  <url>
-    <loc>https://cruessler.github.io/posts/gix-blame-march-2026-through-july-2026/index.html</loc>
-    <lastmod>2026-08-11T15:45:49.541Z</lastmod>
-  </url>
-  <url>
-    <loc>https://cruessler.github.io/about.html</loc>
-    <lastmod>2026-08-11T15:45:49.541Z</lastmod>
-  </url>
-  <url>
-    <loc>https://cruessler.github.io/posts/gix-blame-performance-improved-by-a-change-in-gix-diff/index.html</loc>
-    <lastmod>2026-08-11T15:45:49.542Z</lastmod>
+    <lastmod>2026-12-07T20:32:57.296Z</lastmod>
   </url>
   <url>
     <loc>https://cruessler.github.io/posts/gix-blame-performance-with-imara-diff-0-1-and-0-2/index.html</loc>
-    <lastmod>2026-08-11T15:45:49.543Z</lastmod>
+    <lastmod>2026-12-07T20:32:57.298Z</lastmod>
+  </url>
+  <url>
+    <loc>https://cruessler.github.io/posts/gix-blame-july-2026-through-november-2026/index.html</loc>
+    <lastmod>2026-12-07T20:32:57.296Z</lastmod>
+  </url>
+  <url>
+    <loc>https://cruessler.github.io/about.html</loc>
+    <lastmod>2026-12-07T20:32:57.296Z</lastmod>
+  </url>
+  <url>
+    <loc>https://cruessler.github.io/posts/gix-blame-march-2026-through-july-2026/index.html</loc>
+    <lastmod>2026-12-07T20:32:57.297Z</lastmod>
+  </url>
+  <url>
+    <loc>https://cruessler.github.io/posts/gix-blame-performance-improved-by-a-change-in-gix-diff/index.html</loc>
+    <lastmod>2026-12-07T20:32:57.297Z</lastmod>
   </url>
 </urlset>
